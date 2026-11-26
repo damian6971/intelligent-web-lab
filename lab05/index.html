@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lab 05 · Porównanie metod grupowania (K-Means, DBSCAN, Agglomerative)</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #1b2230;
+      --muted: #5c667a;
+      --accent: #2563eb;
+      --border: #dfe4ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { margin: 0 0 6px; font-size: 1.7rem; }
+    h2 { margin: 26px 0 12px; font-size: 1.2rem; }
+    .subtitle { color: var(--muted); margin: 0 0 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      font-size: 0.92rem;
+    }
+    th { background: #f1f4f9; font-weight: 600; }
+    textarea {
+      width: 100%;
+      min-height: 86px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      margin: 8px 0 12px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #e2e8f0;
+      color: var(--text);
+    }
+    .noise-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .noise-btn {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      font-weight: 500;
+      font-size: 0.88rem;
+    }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Lab 05 · Grupowanie tekstów: K-Means vs DBSCAN vs Agglomerative</h1>
+    <p id="params" class="subtitle">Ładowanie porównania z API...</p>
+
+    <h2>Raport z 40 artykułów</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Algorytm</th>
+          <th>Grupy</th>
+          <th>Szum</th>
+          <th>Silhouette (cosine)</th>
+          <th>Ocenione teksty</th>
+        </tr>
+      </thead>
+      <tbody id="compare-body"></tbody>
+    </table>
+
+    <h2>Wyślij nowy artykuł</h2>
+    <div class="card">
+      <label for="article-text">Tekst artykułu</label>
+      <textarea id="article-text">Nowa technologia urządzenia i aplikacja dla użytkowników</textarea>
+      <div class="actions">
+        <button id="assign-btn" type="button">Przypisz artykuł</button>
+        <button id="noise-btn" class="secondary" type="button">Pokaż artykuły oznaczone jako szum</button>
+      </div>
+      <div id="noise-list" class="noise-list"></div>
+      <p id="api-status" class="subtitle"></p>
+      <pre id="api-output">Kliknij „Przypisz artykuł” lub „Pokaż artykuły oznaczone jako szum”.</pre>
+    </div>
+  </main>
+
+  <script>
+    const paramsEl = document.getElementById("params");
+    const compareBody = document.getElementById("compare-body");
+    const textArea = document.getElementById("article-text");
+    const assignBtn = document.getElementById("assign-btn");
+    const noiseBtn = document.getElementById("noise-btn");
+    const noiseList = document.getElementById("noise-list");
+    const apiStatus = document.getElementById("api-status");
+    const apiOutput = document.getElementById("api-output");
+
+    async function loadCompare() {
+      const res = await fetch("/api/compare");
+      const data = await res.json();
+      paramsEl.textContent = "DBSCAN: eps = " + data.eps + ", min_samples = " + data.min_samples;
+      data.results.forEach((row) => {
+        const tr = document.createElement("tr");
+        [
+          row.algorithm,
+          String(row.clusters),
+          String(row.noise),
+          row.silhouette_cosine === null ? "brak" : row.silhouette_cosine.toFixed(3),
+          String(row.scored_articles)
+        ].forEach((val) => {
+          const td = document.createElement("td");
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        compareBody.appendChild(tr);
+      });
+    }
+
+    assignBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/cluster/assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: textArea.value })
+      });
+      const data = await res.json();
+      apiStatus.textContent = "POST /api/cluster/assign → HTTP " + res.status;
+      apiOutput.textContent = JSON.stringify(data, null, 2);
+    });
+
+    noiseBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/noise");
+      const items = await res.json();
+      apiStatus.textContent = "GET /api/noise → HTTP " + res.status + " (" + items.length + " artykuły)";
+      apiOutput.textContent = JSON.stringify(items, null, 2);
+
+      while (noiseList.firstChild) {
+        noiseList.removeChild(noiseList.firstChild);
+      }
+      items.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "noise-btn";
+        btn.textContent = item.title;
+        btn.addEventListener("click", () => {
+          textArea.value = item.title;
+        });
+        noiseList.appendChild(btn);
+      });
+    });
+
+    loadCompare();
+  </script>
+</body>
+</html>
