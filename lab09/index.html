@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lab 09 · Co pamięta model? (Bayes vs EmbeddingBag vs MiniLM + LR)</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #1b2230;
+      --muted: #5c667a;
+      --accent: #2563eb;
+      --border: #dfe4ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 1050px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { margin: 0 0 6px; font-size: 1.7rem; }
+    h2 { margin: 26px 0 12px; font-size: 1.2rem; }
+    .subtitle { color: var(--muted); margin: 0 0 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      margin: 8px 0 12px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.chip {
+      background: #eef2ff;
+      color: #1e40af;
+      border: 1px solid #c7d2fe;
+      font-weight: 500;
+      font-size: 0.86rem;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      font-size: 0.92rem;
+    }
+    th { background: #f1f4f9; font-weight: 600; }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      margin: 10px 0 0;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Lab 09 · Co pamięta model? (Bayes vs EmbeddingBag vs MiniLM + LR)</h1>
+    <p class="subtitle">Porównanie trzech podejść na 54 opiniach po usunięciu powtarzalnych końcówek (test: 14 opinii).</p>
+
+    <section class="card">
+      <h2>Własna opinia do trzech modeli</h2>
+      <label for="opinion-input">Tekst opinii</label>
+      <textarea id="opinion-input">Bateria szybko się wyczerpuje.</textarea>
+      <div class="actions">
+        <button id="predict-btn" type="button">Porównaj etykiety</button>
+        <button id="neg-btn" class="chip" type="button">Przykład z przeczeniem: „Bateria nie wyczerpuje się szybko.”</button>
+      </div>
+      <p id="predict-status" class="subtitle" style="margin: 0;"></p>
+      <pre id="predict-output">Kliknij „Porównaj etykiety”.</pre>
+    </section>
+
+    <section class="card">
+      <div class="actions">
+        <button id="report-btn" type="button">Pokaż raport (14 tekstów testowych)</button>
+      </div>
+      <p id="report-note" class="subtitle"></p>
+      <div id="report-table-wrap"></div>
+      <pre id="report-raw">Kliknij „Pokaż raport”, aby pobrać metryki z /api/metrics.</pre>
+    </section>
+  </main>
+
+  <script>
+    const opinionInput = document.getElementById("opinion-input");
+    const predictBtn = document.getElementById("predict-btn");
+    const negBtn = document.getElementById("neg-btn");
+    const predictStatus = document.getElementById("predict-status");
+    const predictOutput = document.getElementById("predict-output");
+    const reportBtn = document.getElementById("report-btn");
+    const reportNote = document.getElementById("report-note");
+    const reportTableWrap = document.getElementById("report-table-wrap");
+    const reportRaw = document.getElementById("report-raw");
+
+    function clearNode(node) {
+      while (node.firstChild) node.removeChild(node.firstChild);
+    }
+
+    negBtn.addEventListener("click", () => {
+      opinionInput.value = "Bateria nie wyczerpuje się szybko.";
+    });
+
+    predictBtn.addEventListener("click", async () => {
+      predictStatus.textContent = "Wysyłanie...";
+      const res = await fetch("/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: opinionInput.value })
+      });
+      const data = await res.json();
+      predictStatus.textContent = "POST /api/predict → HTTP " + res.status;
+      predictOutput.textContent = JSON.stringify(data, null, 2);
+    });
+
+    reportBtn.addEventListener("click", async () => {
+      reportNote.textContent = "Ładowanie raportu (pierwsze wywołanie pobiera/ładuje MiniLM)...";
+      const res = await fetch("/api/metrics");
+      const data = await res.json();
+      reportNote.textContent = data.note || "";
+      clearNode(reportTableWrap);
+
+      const table = document.createElement("table");
+      const thead = document.createElement("thead");
+      const htr = document.createElement("tr");
+      ["Model", "Accuracy", "Macro F1", "inference_ms", "Błędy / 14"].forEach((col) => {
+        const th = document.createElement("th");
+        th.textContent = col;
+        htr.appendChild(th);
+      });
+      thead.appendChild(htr);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      data.reports.forEach((r) => {
+        const tr = document.createElement("tr");
+        [
+          r.model,
+          r.accuracy.toFixed(3),
+          r.macro_f1.toFixed(3),
+          r.inference_ms.toFixed(1) + " ms",
+          String(r.errors.length)
+        ].forEach((val) => {
+          const td = document.createElement("td");
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      reportTableWrap.appendChild(table);
+      reportRaw.textContent = JSON.stringify(data, null, 2);
+    });
+  </script>
+</body>
+</html>
