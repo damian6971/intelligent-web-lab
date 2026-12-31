@@ -59,6 +59,10 @@ JSON (query/results · label/probability_estimate · error)
   3. Błędne: `GET /api/search?q=technologia&category=Nieznana` → HTTP `400` z listą dozwolonych kategorii.
 - **Ograniczenie nieusunięte przez zmianę**: filtr `category` zawęża wyniki po etykiecie działu, ale nie rozwiązuje problemu dopasowania dokładnych tokenów w BM25 (np. brak odmian i synonimów typu `"smartfon"` vs `"telefon"`).
 
+### Zrzut działania
+
+![Zrzut działania Lab 10](demo.png)
+
 ## 5. Wybory modeli i uzasadnienie
 
 | Decyzja | Wybór | Uzasadnienie (metryka / własność) |
